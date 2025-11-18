@@ -1,0 +1,153 @@
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <Fonts/FreeSerif12pt7b.h>
+#include <math.h> // Para a função pow() (potência)
+
+// Configurações do Display OLED
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET    -1
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+// Configurações do Sensor
+#define MQ3_PIN A0
+
+// Configurações de Calibração
+
+// 1. VALOR DO RESISTOR DE CARGA (RL)
+//    Verifique no seu módulo. O mais comum é 5k (5000 Ohms).
+#define RL_VALUE 5000.0
+
+// 2. PARÂMETROS DA CURVA DO DATASHEET (Rs/R0 vs mg/L)
+//    Estes valores são uma APROXIMAÇÃO de uma curva típica.
+//    A fórmula é: mgL = A * (Rs/R0) ^ B
+#define CALIB_A 0.38 
+#define CALIB_B -1.6
+
+float R0 = 0.0; // Resistência base do sensor em ar limpo
+
+void setup() {
+  Serial.begin(9600);
+
+  if(!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) { 
+    Serial.println(F("Falha ao iniciar SSD1306"));
+    for(;;);
+  }
+
+display.invertDisplay(false); // Configuração de cor invertida caso queira que o display fique na cor azul e não preta.
+
+// Tela inicial BLOWTECH
+  display.setTextColor(WHITE); // Cor do texto
+  display.setCursor(5,20); // Posiciona o cursor
+  display.drawRoundRect(0, 0, 128, 64, 8, SSD1306_WHITE); // Configuração da borda arredondada.
+  display.setTextSize(2); // Tamanho da fonte
+  display.println(" BLOWTECH"); // Imprime mensagem
+  display.display(); // Envia tudo para o display
+  delay(3000);
+  display.clearDisplay(); // Limpa a tela
+  
+  // --- Aquecimento ---
+  display.clearDisplay(); // Limpa a tela
+  display.drawRoundRect(0, 0, 128, 64, 8, SSD1306_WHITE); // Configuração da borda arredondada.
+  display.setTextSize(1); // Tamanho da fonte
+  display.setTextColor(SSD1306_WHITE); // Tamanho da fonte
+  display.setCursor(10, 15); // Posiciona o cursor
+  display.println("  PRIORIZE A VIDA"); // Imprime mensagem
+  display.println(); // Imprime mensagem vazia para pular linha
+  display.println("       SE BEBER"); // Imprime mensagem
+  display.println("      NAO DIRIJA"); // Imprime mensagem
+  display.display(); // Envia tudo para o display
+  delay(10000); // 10 segundos
+
+  display.clearDisplay(); // Limpa a tela
+  display.setTextSize(1); // Tamanho da fonte
+  display.println("CARREGANDO..."); // Imprime mensagem
+  display.display(); // Envia tudo para o display
+  display.startscrollright(0x00, 0x0f); // Movimenta texto para a direita
+  delay(7000);
+  display.stopscroll(); // Para a movimentação
+  delay(1000);
+  display.startscrollleft(0x00, 0x0f); // Movimenta texto para a esquerda
+  delay(7000);
+  display.stopscroll(); // Para a movimentação
+  delay(1000);
+  display.clearDisplay(); // Limpa a tela
+  delay(500);
+
+  float R0_sum = 0.0;
+  for (int i = 0; i < 100; i++) {
+    R0_sum += getResistance(analogRead(MQ3_PIN));
+    delay(20);
+  }
+  R0 = R0_sum / 100.0; // Média de 100 leituras de resistência
+ 
+}
+
+/**
+ * @brief Calcula a resistência do sensor (Rs) a partir da leitura analógica
+ */
+float getResistance(int analogValue) {
+  if (analogValue == 0) {
+    return -1; // Evitar divisão por zero (erro)
+  }
+  // Fórmula do divisor de tensão: Rs = RL * (Vcc/Vout - 1)
+  return RL_VALUE * ( (1023.0 / (float)analogValue) - 1.0 );
+}
+
+
+void loop() {
+  // 1. Ler o valor analógico e calcular Rs (Resistência atual)
+  int sensor_analog = analogRead(MQ3_PIN);
+  float Rs = getResistance(sensor_analog);
+
+  // 2. Calcular a razão Rs/R0
+  float ratio = Rs / R0;
+
+  // 3. Calcular mg/L usando a fórmula de potência (log-log)
+  float mgL = CALIB_A * pow(ratio, CALIB_B);
+
+  // --- Limpeza de Ruído ---
+  // Se a razão for > 0.95 (ar mais limpo que o R0) ou
+  // se o cálculo der negativo, consideramos 0.0.
+  if (ratio > 0.95 || mgL < 0.0) { 
+    mgL = 0.0;
+  }
+  
+  // Lógica de Status
+  String status_l1 = "";
+  String status_l2 = "";
+
+  // Verifica as condições pedidas
+  if (mgL <= 0.04) {
+    status_l1 = "TOLERANCIA"; // 10 chars
+    status_l2 = "OK";         // 2 chars
+  } else if (mgL >= 0.05 && mgL <= 0.33) {
+    status_l1 = "INFRACAO";   // 8 chars
+    status_l2 = "GRAVE";      // 5 chars
+  } else if (mgL >= 0.34) {
+    status_l1 = "CRIME DE";   // 8 chars
+    status_l2 = "TRANSITO";   // 8 chars
+  }
+
+  // Tela da leitura de CAS
+  display.clearDisplay(); // Limpa a tela
+  display.drawRoundRect(0, 0, 128, 64, 8, SSD1306_WHITE); // Configuração da borda arredondada.
+  display.setCursor(10, 5); // Posiciona o cursor
+  display.setTextSize(1); // Tamanho da fonte
+  display.print("Valor: "); // Imprime mensagem
+  display.print(mgL, 2); // Imprime mensagem
+  display.println(" mg/L"); // Imprime mensagem
+
+  display.setCursor(10, 15);
+  display.drawFastHLine(0, 20, SCREEN_WIDTH, SSD1306_WHITE); // linha separadora
+
+  // Status (Centralizado)
+  display.setTextSize(2); // Tamanho da fonte
+  display.setCursor((128 - (status_l1.length() * 12)) / 2, 24); // Posiciona o cursor
+  display.println(status_l1); // Imprime mensagem
+  display.setCursor((128 - (status_l2.length() * 12)) / 2, 44); // Posiciona o cursor
+  display.println(status_l2); // Imprime mensagem
+  display.display(); // Envia tudo para o display
+  delay(500); 
+}
