@@ -97,57 +97,65 @@ float getResistance(int analogValue) {
 
 
 void loop() {
-  // 1. Ler o valor analógico e calcular Rs (Resistência atual)
-  int sensor_analog = analogRead(MQ3_PIN);
-  float Rs = getResistance(sensor_analog);
+ // 1. ESTABILIZAÇÃO (Média de 50 leituras)
+  long somaLeituras = 0;
+  int quantidadeAmostras = 50; 
 
-  // 2. Calcular a razão Rs/R0
+  for(int i = 0; i < quantidadeAmostras; i++) {
+    somaLeituras += analogRead(MQ3_PIN);
+    delay(2); 
+  }
+  int sensor_analog = somaLeituras / quantidadeAmostras;
+
+  // 2. CÁLCULOS FÍSICOS
+  float Rs = getResistance(sensor_analog);
   float ratio = Rs / R0;
 
-  // 3. Calcular mg/L usando a fórmula de potência (log-log)
-  float mgL = CALIB_A * pow(ratio, CALIB_B);
+  // 3. FÓRMULA COM CORREÇÃO DE OFFSET
+  // Calcula o valor bruto
+  float calculo_bruto = CALIB_A * pow(ratio, CALIB_B);
+  
+  // Subtrai o "piso" de 0.38 para permitir leituras menores que isso
+  float mgL = calculo_bruto - 0.38;
 
-  // --- Limpeza de Ruído ---
-  // Se a razão for > 0.95 (ar mais limpo que o R0) ou
-  // se o cálculo der negativo, consideramos 0.0.
-  if (ratio > 0.95 || mgL < 0.0) { 
+  // Limpa ruídos muito baixos (menos que 0.02 vira zero)
+  if (mgL < 0.02) {
     mgL = 0.0;
   }
   
-  // Lógica de Status
+  // 4. DEFINE O STATUS (Lógica igual)
   String status_l1 = "";
   String status_l2 = "";
 
-  // Verifica as condições pedidas
   if (mgL <= 0.04) {
-    status_l1 = "TOLERANCIA"; // 10 chars
-    status_l2 = "OK";         // 2 chars
+    status_l1 = "TOLERANCIA"; 
+    status_l2 = "OK";         
   } else if (mgL >= 0.05 && mgL <= 0.33) {
-    status_l1 = "INFRACAO";   // 8 chars
-    status_l2 = "GRAVE";      // 5 chars
+    status_l1 = "INFRACAO";   
+    status_l2 = "GRAVE";      
   } else if (mgL >= 0.34) {
-    status_l1 = "CRIME DE";   // 8 chars
-    status_l2 = "TRANSITO";   // 8 chars
+    status_l1 = "CRIME DE";   
+    status_l2 = "TRANSITO";   
   }
 
-  // Tela da leitura de CAS
-  display.clearDisplay(); // Limpa a tela
-  display.drawRoundRect(0, 0, 128, 64, 8, SSD1306_WHITE); // Configuração da borda arredondada.
-  display.setCursor(10, 5); // Posiciona o cursor
-  display.setTextSize(1); // Tamanho da fonte
-  display.print("Valor: "); // Imprime mensagem
-  display.print(mgL, 2); // Imprime mensagem
-  display.println(" mg/L"); // Imprime mensagem
+  // 5. ATUALIZA O DISPLAY
+  display.clearDisplay(); 
+  display.drawRoundRect(0, 0, 128, 64, 8, SSD1306_WHITE);
+
+  display.setCursor(10, 5); 
+  display.setTextSize(1);
+  display.print("Valor: ");
+  display.print(mgL, 2); 
+  display.println(" mg/L");
 
   display.setCursor(10, 15);
-  display.drawFastHLine(0, 20, SCREEN_WIDTH, SSD1306_WHITE); // linha separadora
+  display.println("------------------"); 
 
-  // Status (Centralizado)
-  display.setTextSize(2); // Tamanho da fonte
-  display.setCursor((128 - (status_l1.length() * 12)) / 2, 24); // Posiciona o cursor
-  display.println(status_l1); // Imprime mensagem
-  display.setCursor((128 - (status_l2.length() * 12)) / 2, 44); // Posiciona o cursor
-  display.println(status_l2); // Imprime mensagem
-  display.display(); // Envia tudo para o display
-  delay(500); 
+  display.setTextSize(2); 
+  display.setCursor((128 - (status_l1.length() * 12)) / 2, 24); 
+  display.println(status_l1);
+  display.setCursor((128 - (status_l2.length() * 12)) / 2, 44);
+  display.println(status_l2);
+  
+  display.display(); 
 }
